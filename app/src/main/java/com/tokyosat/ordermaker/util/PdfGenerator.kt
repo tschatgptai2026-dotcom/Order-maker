@@ -169,7 +169,7 @@ object PdfGenerator {
         }
 
         val nameColWidth = (columns[2].width - 8f).toInt()
-        val firstPageStartY = MARGIN + 92f + 8f + 78f + 8f + 22f
+        val firstPageStartY = MARGIN + 92f + 8f + 92f + 8f + 22f
         val nextPageStartY = MARGIN + 30f + 8f + 22f
 
         val result = mutableListOf<PageSlice>()
@@ -408,7 +408,7 @@ object PdfGenerator {
 
         // Meta box
         val boxTop = startY + 28f
-        val boxHeight = 46f
+        val boxHeight = 60f
         val boxRect = RectF(MARGIN, boxTop, PAGE_WIDTH - MARGIN, boxTop + boxHeight)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIGHT_BG }
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -446,12 +446,22 @@ object PdfGenerator {
         val midX = PAGE_WIDTH - MARGIN - 190f
         canvas.drawLine(midX, boxTop + 6f, midX, boxRect.bottom - 6f, strokePaint)
 
-        // Right column: Order No & Date
+        // Right column: Order No, Date & Salesman ID
         canvas.drawText("ORDER NO.", midX + 10f, boxTop + 15f, labelPaint)
         canvas.drawText(order.orderNumber, midX + 70f, boxTop + 15f, valPaint)
 
-        canvas.drawText("DATE", midX + 10f, boxTop + 33f, labelPaint)
-        canvas.drawText(CalcUtils.formatDateTime(order.orderTimestamp), midX + 70f, boxTop + 33f, valPaint.apply { textSize = 8.6f })
+        canvas.drawText("DATE", midX + 10f, boxTop + 32f, labelPaint)
+        canvas.drawText(CalcUtils.formatDateTime(order.orderTimestamp), midX + 70f, boxTop + 32f, valPaint.apply { textSize = 8.4f })
+
+        val salesmanDisplay = buildString {
+            if (order.salesmanId.isNotBlank()) append(order.salesmanId)
+            if (order.salesmanName.isNotBlank()) {
+                if (isNotEmpty()) append(" — ")
+                append(order.salesmanName)
+            }
+        }.ifBlank { "-" }
+        canvas.drawText("SALESMAN", midX + 10f, boxTop + 49f, labelPaint)
+        canvas.drawText(salesmanDisplay.take(26), midX + 70f, boxTop + 49f, valPaint.apply { textSize = 8.4f })
 
         return boxRect.bottom
     }

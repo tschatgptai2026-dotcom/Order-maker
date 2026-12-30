@@ -36,11 +36,14 @@ object BackupManager {
         val file = File(dir, "order_maker_backup_${CalcUtils.formatDateFile(System.currentTimeMillis())}.zip")
 
         val metaJson = JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put("createdAt", System.currentTimeMillis())
             put("carNo", settings.carNo)
+            put("salesmanId", settings.salesmanId)
+            put("salesmanName", settings.salesmanName)
             put("vatPercent", settings.defaultVatPercent)
             put("defaultUnit", settings.defaultUnit)
+            put("appUpdateUrl", settings.appUpdateUrl)
         }
 
         val companiesArr = JSONArray()
@@ -103,6 +106,8 @@ object BackupManager {
                 put("orderTimestamp", o.orderTimestamp)
                 put("invoiceType", o.invoiceType)
                 put("carNo", o.carNo)
+                put("salesmanId", o.salesmanId)
+                put("salesmanName", o.salesmanName)
                 put("customerCode", o.customerCode)
                 put("customerName", o.customerName)
                 put("subtotal", o.subtotal)
@@ -208,6 +213,8 @@ object BackupManager {
                     orderTimestamp = obj.getLong("orderTimestamp"),
                     invoiceType = obj.optString("invoiceType", "CASH"),
                     carNo = obj.optString("carNo"),
+                    salesmanId = obj.optString("salesmanId"),
+                    salesmanName = obj.optString("salesmanName"),
                     customerCode = obj.optString("customerCode"),
                     customerName = obj.optString("customerName"),
                     subtotal = obj.optString("subtotal", "0.00"),
@@ -246,7 +253,10 @@ object BackupManager {
         prefs.restoreFromBackup(
             carNo = meta.optString("carNo", ""),
             vatPercent = meta.optString("vatPercent", "5"),
-            defaultUnit = meta.optString("defaultUnit", "PCS")
+            defaultUnit = meta.optString("defaultUnit", "PCS"),
+            salesmanId = meta.optString("salesmanId", ""),
+            salesmanName = meta.optString("salesmanName", ""),
+            appUpdateUrl = meta.optString("appUpdateUrl", "")
         )
         return RestoreSummary(items.size, orders.size)
     }

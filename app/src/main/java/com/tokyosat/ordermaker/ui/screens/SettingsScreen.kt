@@ -24,11 +24,13 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,16 +59,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tokyosat.ordermaker.BuildConfig
 import com.tokyosat.ordermaker.data.OrderRepository
 import com.tokyosat.ordermaker.data.PrefsManager
 import com.tokyosat.ordermaker.ui.theme.CardBorder
 import com.tokyosat.ordermaker.ui.theme.DangerRed
+import com.tokyosat.ordermaker.ui.theme.GreenCash
 import com.tokyosat.ordermaker.ui.theme.NavyPrimary
 import com.tokyosat.ordermaker.ui.theme.SurfaceBg
 import com.tokyosat.ordermaker.ui.theme.TextSecondary
+import com.tokyosat.ordermaker.util.AppUpdateChecker
 import com.tokyosat.ordermaker.util.BackupManager
 import com.tokyosat.ordermaker.util.CalcUtils
 import com.tokyosat.ordermaker.util.ShareUtils
+import com.tokyosat.ordermaker.util.UpdateCheckOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,8 +91,12 @@ fun SettingsScreen(
     val company by repository.observeCompany(companyId).collectAsState(initial = null)
 
     var carNo by remember(settings.carNo) { mutableStateOf(settings.carNo) }
+    var salesmanId by remember(settings.salesmanId) { mutableStateOf(settings.salesmanId) }
+    var salesmanName by remember(settings.salesmanName) { mutableStateOf(settings.salesmanName) }
     var vatPercent by remember(settings.defaultVatPercent) { mutableStateOf(settings.defaultVatPercent) }
     var defaultUnit by remember(settings.defaultUnit) { mutableStateOf(settings.defaultUnit) }
+    var appUpdateUrl by remember(settings.appUpdateUrl) { mutableStateOf(settings.appUpdateUrl) }
+    var isTestingUpdate by remember { mutableStateOf(false) }
 
     var nameEn by remember { mutableStateOf("") }
     var tel by remember { mutableStateOf("") }
@@ -205,12 +215,29 @@ fun SettingsScreen(
                 border = BorderStroke(1.dp, CardBorder)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Order Defaults", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Salesman ID & Order Defaults", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = salesmanId,
+                            onValueChange = { salesmanId = it.uppercase() },
+                            label = { Text("Salesman ID") },
+                            placeholder = { Text("SM-01") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = carNo,
+                            onValueChange = { carNo = it },
+                            label = { Text("Car No.") },
+                            placeholder = { Text("15") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     OutlinedTextField(
-                        value = carNo,
-                        onValueChange = { carNo = it },
-                        label = { Text("Default Car No. (printed on PDF)") },
-                        placeholder = { Text("e.g. 15") },
+                        value = salesmanName,
+                        onValueChange = { salesmanName = it },
+                        label = { Text("Salesman Name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -234,16 +261,101 @@ fun SettingsScreen(
                     Button(
                         colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
                         onClick = {
-                            prefs.setCarNo(carNo)
+                            prefs.setSalesmanProfile(salesmanId, salesmanName, carNo)
                             prefs.setVatPercent(vatPercent)
                             prefs.setDefaultUnit(defaultUnit)
-                            Toast.makeText(context, "Defaults saved", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Profile & defaults saved", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Save Defaults")
+                    }
+                }
+            }
+
+            // App Update Link Card (Admin sets Google Drive / APK URL)
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Sync, contentDescription = null, tint = GreenCash, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("App Update Link (Admin Only)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                    Text(
+                        "Current Version: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}). Paste a Google Drive link to your update JSON file (or a direct APK link). When salesmen tap 'Check for App Update', they can install the new version with updated prices and new items.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = appUpdateUrl,
+                        onValueChange = { appUpdateUrl = it },
+                        label = { Text("Google Drive / Update URL") },
+                        placeholder = { Text("https://drive.google.com/file/d/...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                            onClick = {
+                                prefs.setAppUpdateUrl(appUpdateUrl)
+                                Toast.makeText(context, "Update link saved", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Save Link", fontSize = 12.sp)
+                        }
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            enabled = !isTestingUpdate,
+                            colors = ButtonDefaults.buttonColors(containerColor = GreenCash),
+                            onClick = {
+                                prefs.setAppUpdateUrl(appUpdateUrl)
+                                if (appUpdateUrl.isBlank()) {
+                                    Toast.makeText(context, "Paste a link first.", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                isTestingUpdate = true
+                                scope.launch {
+                                    try {
+                                        val outcome = withContext(Dispatchers.IO) {
+                                            AppUpdateChecker.checkForUpdate(
+                                                rawUrl = appUpdateUrl,
+                                                currentVersionCode = BuildConfig.VERSION_CODE,
+                                                currentVersionName = BuildConfig.VERSION_NAME
+                                            )
+                                        }
+                                        prefs.markUpdateCheckedNow()
+                                        val msg = when (outcome) {
+                                            is UpdateCheckOutcome.UpdateAvailable -> "New update found: v${outcome.versionName}!"
+                                            is UpdateCheckOutcome.UpToDate -> "Link OK — already on latest v${outcome.currentVersionName}."
+                                            is UpdateCheckOutcome.OpenDirectLink -> "Direct download link ready!"
+                                        }
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Check failed: ${e.message}", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isTestingUpdate = false
+                                    }
+                                }
+                            }
+                        ) {
+                            if (isTestingUpdate) {
+                                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                            } else {
+                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Text("Test Link", fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -260,37 +372,21 @@ fun SettingsScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Manager PIN Lock", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
-                    Text(
-                        text = if (settings.isPinEnabled) {
-                            "PIN is ON — Item List and Settings are protected."
-                        } else {
-                            "PIN is OFF — Anyone can open Item List and Settings."
-                        },
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                    OutlinedButton(
-                        onClick = { showPinDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (settings.isPinEnabled) "Change or Remove PIN" else "Set Manager PIN")
-                    }
-                    if (settings.isPinEnabled) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Text(
+                            text = if (settings.isPinEnabled) {
+                                "PIN is ON — Settings is protected."
+                            } else {
+                                "PIN is OFF — Anyone can open Settings."
+                            },
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                        OutlinedButton(
+                            onClick = { showPinDialog = true },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Lock price editing in orders", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                                Text("Salesmen must use catalog prices only", fontSize = 11.sp, color = TextSecondary)
-                            }
-                            Switch(
-                                checked = settings.lockPriceEdit,
-                                onCheckedChange = { prefs.setLockPriceEdit(it) }
-                            )
+                            Text(if (settings.isPinEnabled) "Change or Remove PIN" else "Set Manager PIN")
                         }
-                    }
                 }
             }
 

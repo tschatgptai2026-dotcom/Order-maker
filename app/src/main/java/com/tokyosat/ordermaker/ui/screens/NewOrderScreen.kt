@@ -173,7 +173,6 @@ fun NewOrderScreen(
             existing = editingLine,
             defaultUnit = settings.defaultUnit,
             vatRate = vatRate,
-            lockPriceEdit = settings.lockPriceEdit && settings.isPinEnabled,
             onDismiss = {
                 showLineEditor = false
                 editingLine = null
@@ -269,6 +268,8 @@ fun NewOrderScreen(
                                             companyId = companyId,
                                             invoiceType = invoiceType,
                                             carNo = carNo,
+                                            salesmanId = settings.salesmanId,
+                                            salesmanName = settings.salesmanName,
                                             customerCode = customerCode,
                                             customerName = customerName,
                                             notes = notes,
@@ -486,7 +487,7 @@ fun NewOrderScreen(
                         Text("No items added yet", fontWeight = FontWeight.SemiBold, color = TextPrimary)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Tap 'Add Item' to search your item list or enter an item manually",
+                            text = "Tap 'Add Item' to search and select from the official price list",
                             fontSize = 12.sp,
                             color = TextSecondary
                         )
@@ -619,7 +620,6 @@ private fun OrderLineDialog(
     existing: DraftOrderLine?,
     defaultUnit: String,
     vatRate: BigDecimal,
-    lockPriceEdit: Boolean,
     onDismiss: () -> Unit,
     onSave: (DraftOrderLine) -> Unit
 ) {
@@ -630,15 +630,15 @@ private fun OrderLineDialog(
     var saleQty by remember { mutableStateOf(existing?.saleQty ?: "1") }
     var focQty by remember { mutableStateOf(existing?.focQty ?: "0") }
     var unitPrice by remember { mutableStateOf(existing?.unitPrice ?: "") }
-    var showCatalogPicker by remember { mutableStateOf(existing == null && catalog.isNotEmpty()) }
+    var showCatalogPicker by remember { mutableStateOf(existing == null) }
 
     val filteredCatalog = remember(searchQuery, catalog) {
         val q = searchQuery.trim()
-        if (q.isEmpty()) catalog.take(40)
+        if (q.isEmpty()) catalog.take(60)
         else catalog.filter {
             it.itemCode.contains(q, ignoreCase = true) ||
                 it.itemName.contains(q, ignoreCase = true)
-        }.take(40)
+        }.take(60)
     }
 
     val previewLine = CalcUtils.calculateLine(
@@ -654,10 +654,10 @@ private fun OrderLineDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (existing == null) "Add Item" else "Edit Item", fontWeight = FontWeight.Bold)
-                if (catalog.isNotEmpty() && existing == null) {
-                    TextButton(onClick = { showCatalogPicker = !showCatalogPicker }) {
-                        Text(if (showCatalogPicker) "Manual Entry" else "Search List")
+                Text(if (existing == null) "Select Item" else "Edit Quantity", fontWeight = FontWeight.Bold)
+                if (existing == null && !showCatalogPicker) {
+                    TextButton(onClick = { showCatalogPicker = true }) {
+                        Text("Change Item")
                     }
                 }
             }
@@ -718,7 +718,7 @@ private fun OrderLineDialog(
                         if (filteredCatalog.isEmpty()) {
                             item {
                                 Text(
-                                    "No matching items. Tap 'Manual Entry' to add it.",
+                                    "No matching items found in the official price list.",
                                     color = TextSecondary,
                                     fontSize = 12.sp,
                                     modifier = Modifier.padding(12.dp)
@@ -731,25 +731,28 @@ private fun OrderLineDialog(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = itemCode,
-                            onValueChange = { itemCode = it },
-                            label = { Text("Item Code") },
-                            singleLine = true,
+                        Surface(
+                            color = SurfaceBg,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CardBorder),
                             modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = itemName,
-                            onValueChange = { itemName = it },
-                            label = { Text("Item Name") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(itemCode, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyPrimary)
+                                Text(itemName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = TextPrimary)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "Official Price: AED ${CalcUtils.formatMoneyDisplay(unitPrice)} / $unit (Excl. VAT)",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = saleQty,
                                 onValueChange = { saleQty = CalcUtils.sanitizeDecimalInput(it, 3) },
-                                label = { Text("Sale Qty") },
+                                label = { Text("Sale Qty ($unit)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
@@ -763,27 +766,11 @@ private fun OrderLineDialog(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = unitPrice,
-                                onValueChange = { if (!lockPriceEdit) unitPrice = CalcUtils.sanitizeDecimalInput(it, 3) },
-                                label = { Text("Price (Excl. VAT)") },
-                                readOnly = lockPriceEdit,
-                                supportingText = if (lockPriceEdit) {
-                                    { Text("Price locked by PIN") }
-                                } else null,
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1.4f)
-                            )
-                            OutlinedTextField(
-                                value = unit,
-                                onValueChange = { unit = it.uppercase() },
-                                label = { Text("Unit") },
-                                singleLine = true,
-                                modifier = Modifier.weight(0.7f)
-                            )
-                        }
+                        Text(
+                            text = "Prices are set by Admin. To see new prices, update the app.",
+                            fontSize = 11.sp,
+                            color = TextSecondary
+                        )
                         Surface(
                             color = NavyLight,
                             shape = RoundedCornerShape(10.dp),

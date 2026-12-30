@@ -1,5 +1,6 @@
 package com.tokyosat.ordermaker.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,14 +20,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -41,14 +49,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tokyosat.ordermaker.BuildConfig
 import com.tokyosat.ordermaker.data.InvoiceType
 import com.tokyosat.ordermaker.data.OrderRepository
 import com.tokyosat.ordermaker.data.PrefsManager
@@ -56,14 +67,21 @@ import com.tokyosat.ordermaker.ui.components.CarNoChip
 import com.tokyosat.ordermaker.ui.components.CompanyLogo
 import com.tokyosat.ordermaker.ui.components.InvoiceTypeBadge
 import com.tokyosat.ordermaker.ui.components.PinPromptDialog
+import com.tokyosat.ordermaker.ui.components.SalesmanIdDialog
 import com.tokyosat.ordermaker.ui.theme.CardBorder
 import com.tokyosat.ordermaker.ui.theme.GoldAccent
+import com.tokyosat.ordermaker.ui.theme.GreenCash
 import com.tokyosat.ordermaker.ui.theme.NavyLight
 import com.tokyosat.ordermaker.ui.theme.NavyPrimary
 import com.tokyosat.ordermaker.ui.theme.SurfaceBg
 import com.tokyosat.ordermaker.ui.theme.TextPrimary
 import com.tokyosat.ordermaker.ui.theme.TextSecondary
+import com.tokyosat.ordermaker.util.AppUpdateChecker
 import com.tokyosat.ordermaker.util.CalcUtils
+import com.tokyosat.ordermaker.util.UpdateCheckOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 
 private enum class ProtectedTarget { ITEM_MASTER, SETTINGS }
@@ -82,6 +100,8 @@ fun DashboardScreen(
     onSettings: () -> Unit,
     onOpenOrder: (Long) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val company by repository.observeCompany(companyId).collectAsState(initial = null)
     val itemCount by repository.observeItemCount(companyId).collectAsState(initial = 0)
     val allOrders by repository.observeOrders(companyId).collectAsState(initial = emptyList())
@@ -98,6 +118,59 @@ fun DashboardScreen(
     }
 
     var pinTarget by remember { mutableStateOf<ProtectedTarget?>(null) }
+    var showSalesmanDialog by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<UpdateCheckOutcome.UpdateAvailable?>(null) }
+
+    availableUpdate?.let { info ->
+        AlertDialog(
+            onDismissRequest = { availableUpdate = null },
+            title = { Text("Update Available: v${info.versionName}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("A new version of Order Maker is ready with updated prices and items.")
+                    if (info.notes.isNotBlank()) {
+                        Text(info.notes, fontSize = 13.sp, color = TextSecondary)
+                    }
+                    Text(
+                        "Tap 'Download Update' to download and install the new APK over this app. Your saved orders will be kept.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = GreenCash),
+                    onClick = {
+                        availableUpdate = null
+                        try {
+                            AppUpdateChecker.openDownloadInBrowser(context, info.apkUrl)
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Could not open download link: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                ) { Text("Download Update") }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+            }
+        )
+    }
+
+    if (showSalesmanDialog) {
+        SalesmanIdDialog(
+            currentId = settings.salesmanId,
+            currentName = settings.salesmanName,
+            currentCarNo = settings.carNo,
+            onDismiss = { showSalesmanDialog = false },
+            onSave = { id, name, car ->
+                prefs.setSalesmanProfile(id, name, car)
+                showSalesmanDialog = false
+                Toast.makeText(context, "Salesman ID saved", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
 
     pinTarget?.let { target ->
         PinPromptDialog(
@@ -140,14 +213,20 @@ fun DashboardScreen(
                                 maxLines = 1
                             )
                             Text(
-                                text = "Car No: ${settings.carNo.ifBlank { "Not set" }}",
+                                text = buildString {
+                                    if (settings.salesmanId.isNotBlank()) append("ID: ${settings.salesmanId}  •  ")
+                                    append("Car: ${settings.carNo.ifBlank { "Not set" }}")
+                                },
                                 fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.8f)
+                                color = Color.White.copy(alpha = 0.85f)
                             )
                         }
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showSalesmanDialog = true }) {
+                        Icon(Icons.Default.Badge, contentDescription = "Salesman ID")
+                    }
                     IconButton(onClick = onSwitchCompany) {
                         Icon(Icons.Default.SwapHoriz, contentDescription = "Switch Company")
                     }
@@ -252,14 +331,11 @@ fun DashboardScreen(
             ) {
                 DashboardTile(
                     icon = Icons.Default.Inventory2,
-                    title = "Item List",
-                    subtitle = "$itemCount items",
-                    locked = settings.isPinEnabled,
+                    title = "Price List",
+                    subtitle = "$itemCount items (view only)",
+                    locked = false,
                     modifier = Modifier.weight(1f),
-                    onClick = {
-                        if (settings.isPinEnabled) pinTarget = ProtectedTarget.ITEM_MASTER
-                        else onItemMaster()
-                    }
+                    onClick = onItemMaster
                 )
                 DashboardTile(
                     icon = Icons.Default.History,
@@ -269,6 +345,103 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f),
                     onClick = onOrderHistory
                 )
+            }
+
+            // One-tap App Update Check (Google Drive link set by Admin)
+            val updateUrl = settings.appUpdateUrl
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !isCheckingUpdate) {
+                        if (updateUrl.isBlank()) {
+                            Toast.makeText(
+                                context,
+                                "No update link set yet. Ask Admin to add the Google Drive link in Settings.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            isCheckingUpdate = true
+                            scope.launch {
+                                try {
+                                    val outcome = withContext(Dispatchers.IO) {
+                                        AppUpdateChecker.checkForUpdate(
+                                            rawUrl = updateUrl,
+                                            currentVersionCode = BuildConfig.VERSION_CODE,
+                                            currentVersionName = BuildConfig.VERSION_NAME
+                                        )
+                                    }
+                                    prefs.markUpdateCheckedNow()
+                                    when (outcome) {
+                                        is UpdateCheckOutcome.UpdateAvailable -> availableUpdate = outcome
+                                        is UpdateCheckOutcome.UpToDate -> {
+                                            Toast.makeText(
+                                                context,
+                                                "You are on the latest version (v${outcome.currentVersionName})",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        is UpdateCheckOutcome.OpenDirectLink -> {
+                                            AppUpdateChecker.openDownloadInBrowser(context, outcome.url)
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        "Could not check update (app works offline): ${e.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } finally {
+                                    isCheckingUpdate = false
+                                }
+                            }
+                        }
+                    },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.2.dp, GreenCash.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = GreenCash.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    color = GreenCash,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                Icon(Icons.Default.Sync, contentDescription = null, tint = GreenCash, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isCheckingUpdate) "Checking for Update..." else "Check for App Update",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = when {
+                                updateUrl.isBlank() -> "Current version: v${BuildConfig.VERSION_NAME} • Link not set"
+                                settings.lastUpdateCheckMs > 0L -> "v${BuildConfig.VERSION_NAME} • Checked: ${CalcUtils.formatDateTime(settings.lastUpdateCheckMs)}"
+                                else -> "Current version: v${BuildConfig.VERSION_NAME} • Tap to update"
+                            },
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
             }
 
             Row(

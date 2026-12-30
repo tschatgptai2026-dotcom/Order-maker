@@ -33,3 +33,24 @@ You do **not** need Android Studio on your PC.
 4. Click the running **Build Android APK** workflow (it starts automatically on push to `main`). Wait ~3–4 minutes until it shows a green check mark.
 5. Scroll to **Artifacts** at the bottom of the workflow summary and download **OrderMaker-APK**.
 6. Unzip the download to get **`OrderMaker-Tokyosat-Mahabub.apk`**, transfer it to the salesman's Android phone (USB / WhatsApp / Drive), tap it to install (allow *"Install from unknown sources"* if prompted).
+
+---
+
+## How Admin Releases a Price or New Item Update
+
+Salesmen **cannot** change prices, add items, or delete items inside the app. Only **Admin** updates the master catalog and releases an app update:
+
+1. Replace/edit `app/src/main/assets/tokyosat_items.csv` and/or `app/src/main/assets/mahabub_items.csv` with your updated items and prices.
+2. In `app/build.gradle.kts`, bump `versionCode` (+1) and `versionName` (e.g., `1.2.0`).
+3. In `app/src/main/java/com/tokyosat/ordermaker/data/AppDatabase.kt`, bump `CATALOG_VERSION` (+1).
+4. Commit & Push in **GitHub Desktop** — GitHub Actions builds your new `.apk` automatically.
+5. Upload the new `.apk` to **Google Drive** (set sharing to *"Anyone with the link"*), and optionally update your `update.json` file on Google Drive:
+   ```json
+   {
+     "versionCode": 3,
+     "versionName": "1.2.0",
+     "apkUrl": "https://drive.google.com/file/d/YOUR_APK_FILE_ID/view",
+     "notes": "Updated prices and added new items."
+   }
+   ```
+6. Paste your Google Drive `update.json` link (or direct APK link) once in **Settings → App Update Link**. Salesmen simply tap **Check for App Update** on the Dashboard to download & install the new APK — all saved orders are preserved and the new price list loads automatically!

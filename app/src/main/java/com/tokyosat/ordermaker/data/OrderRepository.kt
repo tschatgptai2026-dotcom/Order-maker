@@ -1,7 +1,9 @@
 package com.tokyosat.ordermaker.data
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.tokyosat.ordermaker.util.CalcUtils
+import com.tokyosat.ordermaker.util.CsvXlsxImporter
 import kotlinx.coroutines.flow.Flow
 
 data class DraftOrderLine(
@@ -21,6 +23,57 @@ class OrderRepository(private val db: AppDatabase) {
 
     suspend fun ensureSeeded() {
         companyDao.insertAllIgnore(AppDatabase.DEFAULT_COMPANIES)
+    }
+
+    suspend fun seedOrUpgradeBuiltInItems(context: Context, prefs: PrefsManager) {
+        ensureSeeded()
+        val targetVersion = AppDatabase.CATALOG_VERSION
+        val installedVersion = prefs.settings.value.lastLoadedCatalogVersion
+        val needsUpgrade = installedVersion < targetVersion
+
+        val pairs = listOf(
+            CompanyIds.TOKYO_SAT to "tokyosat_items.csv",
+            CompanyIds.MAHABUB_PERFUMES to "mahabub_items.csv"
+        )
+        var allSucceeded = true
+        for ((companyId, assetName) in pairs) {
+            if (needsUpgrade || itemDao.getItemCount(companyId) == 0) {
+                try {
+                    val result = context.assets.open(assetName).use { stream ->
+                        CsvXlsxImporter.parseCsv(stream, companyId)
+                    }
+                    if (result.items.isNotEmpty()) {
+                        // Replace catalog so updated prices & new/removed items reflect Admin's release.
+                        // Past orders in order_items keep their own snapshot prices and are untouched.
+                        importItems(companyId, result.items, replaceAll = true)
+                    } else {
+                        allSucceeded = false
+                    }
+                } catch (_: Exception) {
+                    allSucceeded = false
+                }
+            }
+        }
+        if (needsUpgrade && allSucceeded) {
+            prefs.setLastLoadedCatalogVersion(targetVersion)
+        }
+    }
+
+    suspend fun reloadBuiltInItems(context: Context, companyId: Long, replaceAll: Boolean): Int {
+        val assetName = if (companyId == CompanyIds.MAHABUB_PERFUMES) {
+            "mahabub_items.csv"
+        } else {
+            "tokyosat_items.csv"
+        }
+        val result = context.assets.open(assetName).use { stream ->
+            CsvXlsxImporter.parseCsv(stream, companyId)
+        }
+        return importItems(companyId, result.items, replaceAll = replaceAll)
+    }
+
+    suspend fun updateItemPrice(itemId: Long, newPriceRaw: String) {
+        val formatted = CalcUtils.formatMoneyPlain(CalcUtils.parseDecimal(newPriceRaw))
+        itemDao.updateItemPrice(itemId, formatted)
     }
 
     fun observeCompanies(): Flow<List<CompanyEntity>> = companyDao.observeCompanies()
@@ -95,6 +148,8 @@ class OrderRepository(private val db: AppDatabase) {
         companyId: Long,
         invoiceType: InvoiceType,
         carNo: String,
+        salesmanId: String = "",
+        salesmanName: String = "",
         customerCode: String,
         customerName: String,
         notes: String,
@@ -134,6 +189,8 @@ class OrderRepository(private val db: AppDatabase) {
                 orderTimestamp = orderTimestamp,
                 invoiceType = invoiceType.name,
                 carNo = carNo.trim(),
+                salesmanId = salesmanId.trim().uppercase(),
+                salesmanName = salesmanName.trim(),
                 customerCode = customerCode.trim().uppercase(),
                 customerName = customerName.trim(),
                 subtotal = CalcUtils.formatMoneyPlain(summary.subtotal),

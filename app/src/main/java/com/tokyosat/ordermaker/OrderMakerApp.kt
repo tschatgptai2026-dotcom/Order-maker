@@ -24,7 +24,7 @@ class OrderMakerApp : Application() {
         repository = OrderRepository(database)
         prefs = PrefsManager(this)
         applicationScope.launch {
-            repository.ensureSeeded()
+            repository.seedOrUpgradeBuiltInItems(this@OrderMakerApp, prefs)
         }
     }
 }

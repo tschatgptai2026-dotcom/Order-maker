@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Fully offline app: intentionally NO INTERNET permission -->
+    <!-- Used ONLY when tapping the Update button to sync item lists/prices from Google Drive/Sheets -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".OrderMakerApp"

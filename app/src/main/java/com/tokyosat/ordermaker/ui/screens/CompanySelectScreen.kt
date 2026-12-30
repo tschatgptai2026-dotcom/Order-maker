@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -42,6 +46,7 @@ import com.tokyosat.ordermaker.data.CompanyIds
 import com.tokyosat.ordermaker.data.OrderRepository
 import com.tokyosat.ordermaker.data.PrefsManager
 import com.tokyosat.ordermaker.ui.components.CompanyLogo
+import com.tokyosat.ordermaker.ui.components.SalesmanIdDialog
 import com.tokyosat.ordermaker.ui.theme.CardBorder
 import com.tokyosat.ordermaker.ui.theme.GoldAccent
 import com.tokyosat.ordermaker.ui.theme.NavyDark
@@ -58,6 +63,20 @@ fun CompanySelectScreen(
 ) {
     val companies by repository.observeCompanies().collectAsState(initial = emptyList())
     val settings by prefs.settings.collectAsState()
+    var showSalesmanDialog by remember { mutableStateOf(false) }
+
+    if (showSalesmanDialog) {
+        SalesmanIdDialog(
+            currentId = settings.salesmanId,
+            currentName = settings.salesmanName,
+            currentCarNo = settings.carNo,
+            onDismiss = { showSalesmanDialog = false },
+            onSave = { id, name, car ->
+                prefs.setSalesmanProfile(id, name, car)
+                showSalesmanDialog = false
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -116,18 +135,35 @@ fun CompanySelectScreen(
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center
                 )
-                if (settings.carNo.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Surface(
-                        color = GoldAccent,
-                        shape = RoundedCornerShape(8.dp)
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    color = GoldAccent,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.clickable { showSalesmanDialog = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Badge,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        val badgeLabel = buildString {
+                            if (settings.salesmanId.isNotBlank()) append("ID: ${settings.salesmanId}")
+                            if (settings.carNo.isNotBlank()) {
+                                if (isNotEmpty()) append("  •  ")
+                                append("Car: ${settings.carNo}")
+                            }
+                        }.ifBlank { "Tap to Create / Set Salesman ID" }
                         Text(
-                            text = "Car No: ${settings.carNo}",
+                            text = badgeLabel,
                             color = Color.White,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }

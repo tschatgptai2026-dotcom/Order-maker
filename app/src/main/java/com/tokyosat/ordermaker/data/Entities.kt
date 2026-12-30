@@ -78,6 +78,8 @@ data class OrderEntity(
     val orderTimestamp: Long,
     val invoiceType: String,
     val carNo: String,
+    val salesmanId: String = "",
+    val salesmanName: String = "",
     val customerCode: String,
     val customerName: String,
     val subtotal: String,

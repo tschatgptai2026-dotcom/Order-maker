@@ -50,6 +50,12 @@ interface ItemDao {
     @Query("SELECT COUNT(*) FROM items WHERE companyId = :companyId")
     fun observeItemCount(companyId: Long): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM items WHERE companyId = :companyId")
+    suspend fun getItemCount(companyId: Long): Int
+
+    @Query("UPDATE items SET price = :newPrice WHERE id = :itemId")
+    suspend fun updateItemPrice(itemId: Long, newPrice: String)
+
     @Query("SELECT * FROM items WHERE companyId = :companyId AND itemCode = :itemCode LIMIT 1")
     suspend fun getItemByCode(companyId: Long, itemCode: String): ItemEntity?
 

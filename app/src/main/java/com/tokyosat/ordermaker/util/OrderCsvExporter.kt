@@ -26,6 +26,8 @@ object OrderCsvExporter {
                     "Date",
                     "Invoice Type",
                     "Car No",
+                    "Salesman ID",
+                    "Salesman Name",
                     "Customer Code",
                     "Customer Name",
                     "Item Code",
@@ -53,6 +55,7 @@ object OrderCsvExporter {
                     appendLine(
                         listOf(
                             companyName, o.orderNumber, dateStr, o.invoiceType, o.carNo,
+                            o.salesmanId, o.salesmanName,
                             o.customerCode, o.customerName, "", "", "", "0", "0", "0.00",
                             "0.00", "0.00", "0.00", o.subtotal, o.vatTotal, o.grandTotal, o.notes
                         ).joinToString(",") { CsvXlsxImporter.csvEscape(it) }
@@ -62,6 +65,7 @@ object OrderCsvExporter {
                         appendLine(
                             listOf(
                                 companyName, o.orderNumber, dateStr, o.invoiceType, o.carNo,
+                                o.salesmanId, o.salesmanName,
                                 o.customerCode, o.customerName, it.itemCode, it.itemName,
                                 it.unit, it.saleQty, it.focQty, it.unitPrice,
                                 it.lineSubtotal, it.lineVat, it.lineTotal,

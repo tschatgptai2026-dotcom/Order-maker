@@ -35,7 +35,7 @@ object CsvXlsxImporter {
         } ?: throw IllegalStateException("Could not open selected file")
     }
 
-    private fun parseCsv(stream: InputStream, companyId: Long): ImportResult {
+    fun parseCsv(stream: InputStream, companyId: Long): ImportResult {
         val rows = mutableListOf<List<String>>()
         BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
             var lineNo = 0
@@ -90,7 +90,7 @@ object CsvXlsxImporter {
         return result
     }
 
-    private fun parseXlsx(stream: InputStream, companyId: Long): ImportResult {
+    fun parseXlsx(stream: InputStream, companyId: Long): ImportResult {
         var sharedStringsXml: ByteArray? = null
         var sheetXml: ByteArray? = null
         var firstSheetName: String? = null
@@ -282,7 +282,8 @@ object CsvXlsxImporter {
                 continue
             }
             val priceRaw = row.getOrNull(priceIdx)?.trim().orEmpty()
-            val unitRaw = row.getOrNull(unitIdx)?.trim().orEmpty().uppercase().ifEmpty { "PCS" }
+            val rawUnit = row.getOrNull(unitIdx)?.trim().orEmpty().uppercase().ifEmpty { "PCS" }
+            val unitRaw = if (rawUnit == "GM") "GRM" else rawUnit
 
             items.add(
                 ItemEntity(
