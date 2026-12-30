@@ -17,7 +17,7 @@ data class AppSettings(
     val defaultVatPercent: String = "5",
     val defaultUnit: String = "PCS",
     val lastLoadedCatalogVersion: Int = 0,
-    val appUpdateUrl: String = "",
+    val appUpdateUrl: String = PrefsManager.DEFAULT_UPDATE_URL,
     val lastUpdateCheckMs: Long = 0L
 ) {
     val isPinEnabled: Boolean get() = managerPinHash.isNotEmpty()
@@ -41,7 +41,7 @@ class PrefsManager(context: Context) {
         defaultVatPercent = prefs.getString(KEY_VAT_PERCENT, "5") ?: "5",
         defaultUnit = prefs.getString(KEY_DEFAULT_UNIT, "PCS") ?: "PCS",
         lastLoadedCatalogVersion = prefs.getInt(KEY_CATALOG_VERSION, 0),
-        appUpdateUrl = prefs.getString(KEY_APP_UPDATE_URL, "") ?: "",
+        appUpdateUrl = prefs.getString(KEY_APP_UPDATE_URL, "")?.takeIf { it.isNotBlank() } ?: DEFAULT_UPDATE_URL,
         lastUpdateCheckMs = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
     )
 
@@ -120,7 +120,7 @@ class PrefsManager(context: Context) {
             .putString(KEY_DEFAULT_UNIT, defaultUnit.ifBlank { "PCS" })
             .putString(KEY_SALESMAN_ID, salesmanId)
             .putString(KEY_SALESMAN_NAME, salesmanName)
-            .putString(KEY_APP_UPDATE_URL, appUpdateUrl)
+            .putString(KEY_APP_UPDATE_URL, appUpdateUrl.ifBlank { DEFAULT_UPDATE_URL })
             .apply()
         _settings.value = load()
     }
@@ -131,6 +131,7 @@ class PrefsManager(context: Context) {
     }
 
     companion object {
+        const val DEFAULT_UPDATE_URL = "https://drive.google.com/file/d/1f-TmgcQJWLiN1FAaxqTBtuTIN-nzIOdf/view?usp=sharing"
         private const val KEY_CAR_NO = "car_no"
         private const val KEY_SALESMAN_ID = "salesman_id"
         private const val KEY_SALESMAN_NAME = "salesman_name"
