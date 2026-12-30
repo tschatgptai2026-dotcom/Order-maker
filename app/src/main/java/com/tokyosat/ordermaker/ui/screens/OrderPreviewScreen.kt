@@ -1,6 +1,7 @@
 package com.tokyosat.ordermaker.ui.screens
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,7 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,14 +61,17 @@ import androidx.compose.ui.unit.sp
 import com.tokyosat.ordermaker.data.OrderRepository
 import com.tokyosat.ordermaker.data.OrderWithItems
 import com.tokyosat.ordermaker.ui.theme.CardBorder
+import com.tokyosat.ordermaker.ui.theme.GreenCash
 import com.tokyosat.ordermaker.ui.theme.NavyPrimary
 import com.tokyosat.ordermaker.ui.theme.SurfaceBg
 import com.tokyosat.ordermaker.ui.theme.TextSecondary
 import com.tokyosat.ordermaker.util.PdfGenerator
 import com.tokyosat.ordermaker.util.ShareUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,11 +82,13 @@ fun OrderPreviewScreen(
     onEdit: (Long) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var orderData by remember { mutableStateOf<OrderWithItems?>(null) }
     var pdfFile by remember { mutableStateOf<File?>(null) }
     var pageBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var isSharingJpeg by remember { mutableStateOf(false) }
 
     LaunchedEffect(orderId) {
         isLoading = true
@@ -136,13 +145,13 @@ fun OrderPreviewScreen(
                 title = {
                     Column {
                         Text(
-                            text = orderData?.order?.orderNumber ?: "PDF Preview",
+                            text = orderData?.order?.orderNumber ?: "Order Preview",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
                         if (pageBitmaps.isNotEmpty()) {
                             Text(
-                                text = "${pageBitmaps.size} page${if (pageBitmaps.size > 1) "s" else ""} • A4 PDF",
+                                text = "${pageBitmaps.size} page${if (pageBitmaps.size > 1) "s" else ""} • Share JPEG or PDF",
                                 fontSize = 11.sp,
                                 color = Color.White.copy(alpha = 0.8f)
                             )
@@ -159,16 +168,62 @@ fun OrderPreviewScreen(
             )
         },
         bottomBar = {
-            if (pdfFile != null && orderData != null) {
-                Surface(color = Color.White, shadowElevation = 8.dp) {
+            if (pdfFile != null && orderData != null && pageBitmaps.isNotEmpty()) {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            enabled = !isSharingJpeg,
+                            colors = ButtonDefaults.buttonColors(containerColor = GreenCash),
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = {
+                                isSharingJpeg = true
+                                scope.launch {
+                                    try {
+                                        val jpegFile = withContext(Dispatchers.IO) {
+                                            saveBitmapsAsJpeg(
+                                                context.filesDir,
+                                                pdfFile!!.nameWithoutExtension,
+                                                pageBitmaps
+                                            )
+                                        }
+                                        ShareUtils.shareJpeg(context, jpegFile, orderData!!.order.orderNumber)
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "JPEG error: ${e.message}", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isSharingJpeg = false
+                                    }
+                                }
+                            }
+                        ) {
+                            if (isSharingJpeg) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share JPEG", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
                             shape = RoundedCornerShape(10.dp),
                             onClick = {
@@ -179,9 +234,9 @@ fun OrderPreviewScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Share PDF (WhatsApp / Email / Print)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share PDF", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -199,7 +254,7 @@ fun OrderPreviewScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = NavyPrimary)
                         Spacer(Modifier.height(12.dp))
-                        Text("Generating PDF...", color = TextSecondary)
+                        Text("Generating Order...", color = TextSecondary)
                     }
                 }
             }
@@ -232,7 +287,7 @@ fun OrderPreviewScreen(
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
-                                contentDescription = "PDF Page ${idx + 1}",
+                                contentDescription = "Order Page ${idx + 1}",
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -254,7 +309,7 @@ private fun renderPdfPages(file: File): List<Bitmap> {
         PdfRenderer(it).use { renderer ->
             for (i in 0 until renderer.pageCount) {
                 renderer.openPage(i).use { page ->
-                    val scale = 2.2f
+                    val scale = 2.4f
                     val width = (page.width * scale).toInt()
                     val height = (page.height * scale).toInt()
                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -266,4 +321,35 @@ private fun renderPdfPages(file: File): List<Bitmap> {
         }
     }
     return result
+}
+
+private fun saveBitmapsAsJpeg(filesDir: File, baseName: String, pages: List<Bitmap>): File {
+    val dir = File(filesDir, "pdfs").apply { mkdirs() }
+    val outFile = File(dir, "$baseName.jpg")
+
+    val bitmapToSave = if (pages.size == 1) {
+        pages.first()
+    } else {
+        val gap = 24
+        val width = pages.maxOf { it.width }
+        val totalHeight = pages.sumOf { it.height } + gap * (pages.size - 1)
+        val combined = Bitmap.createBitmap(width, totalHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(combined)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        var y = 0f
+        for (page in pages) {
+            canvas.drawBitmap(page, 0f, y, null)
+            y += page.height + gap
+        }
+        combined
+    }
+
+    FileOutputStream(outFile).use { fos ->
+        bitmapToSave.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+    }
+
+    if (pages.size > 1 && bitmapToSave !== pages.first()) {
+        bitmapToSave.recycle()
+    }
+    return outFile
 }

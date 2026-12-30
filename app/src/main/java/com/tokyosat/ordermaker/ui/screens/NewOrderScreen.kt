@@ -2,17 +2,20 @@ package com.tokyosat.ordermaker.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,8 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -60,11 +61,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tokyosat.ordermaker.data.CompanyIds
 import com.tokyosat.ordermaker.data.CustomerSuggestion
 import com.tokyosat.ordermaker.data.DraftOrderLine
 import com.tokyosat.ordermaker.data.InvoiceType
@@ -102,6 +105,12 @@ fun NewOrderScreen(
     val company by repository.observeCompany(companyId).collectAsState(initial = null)
     val catalog by repository.observeItems(companyId).collectAsState(initial = emptyList())
     val settings by prefs.settings.collectAsState()
+
+    val allowFoc = companyId == CompanyIds.MAHABUB_PERFUMES
+
+    // Detect whether the software keyboard is open so we can hide the sticky bottom bar while typing
+    val density = LocalDensity.current
+    val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
 
     var invoiceType by remember { mutableStateOf(InvoiceType.CASH) }
     var carNo by remember { mutableStateOf(settings.carNo) }
@@ -148,7 +157,7 @@ fun NewOrderScreen(
                 itemName = it.itemName,
                 unit = it.unit.ifBlank { settings.defaultUnit },
                 saleQty = it.saleQty,
-                focQty = it.focQty,
+                focQty = if (allowFoc) it.focQty else "0",
                 unitPrice = it.unitPrice
             )
         }
@@ -173,15 +182,17 @@ fun NewOrderScreen(
             existing = editingLine,
             defaultUnit = settings.defaultUnit,
             vatRate = vatRate,
+            allowFoc = allowFoc,
             onDismiss = {
                 showLineEditor = false
                 editingLine = null
             },
             onSave = { savedLine ->
+                val cleanedLine = if (allowFoc) savedLine else savedLine.copy(focQty = "0")
                 lines = if (editingLine == null) {
-                    lines + savedLine.copy(localId = nextLocalId++)
+                    lines + cleanedLine.copy(localId = nextLocalId++)
                 } else {
-                    lines.map { if (it.localId == editingLine!!.localId) savedLine else it }
+                    lines.map { if (it.localId == editingLine!!.localId) cleanedLine else it }
                 }
                 showLineEditor = false
                 editingLine = null
@@ -224,72 +235,81 @@ fun NewOrderScreen(
             )
         },
         bottomBar = {
-            Surface(
-                color = Color.White,
-                shadowElevation = 8.dp
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+            // Hide the bottom summary bar while keyboard is open so Notes/fields never hide under it
+            if (!isKeyboardOpen) {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Text("Subtotal: AED ${CalcUtils.formatMoneyDisplay(summary.subtotal)}", fontSize = 12.sp, color = TextSecondary)
-                        Text("VAT ${CalcUtils.formatQty(vatRate)}%: AED ${CalcUtils.formatMoneyDisplay(summary.vatTotal)}", fontSize = 12.sp, color = TextSecondary)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("GRAND TOTAL", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
-                            Text(
-                                text = "AED ${CalcUtils.formatMoneyDisplay(summary.grandTotal)}",
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = NavyPrimary
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Subtotal: AED ${CalcUtils.formatMoneyDisplay(summary.subtotal)}", fontSize = 12.sp, color = TextSecondary)
+                            Text("VAT ${CalcUtils.formatQty(vatRate)}%: AED ${CalcUtils.formatMoneyDisplay(summary.vatTotal)}", fontSize = 12.sp, color = TextSecondary)
                         }
-                        Button(
-                            enabled = !isSaving && lines.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                            shape = RoundedCornerShape(10.dp),
-                            onClick = {
-                                if (customerCode.isBlank() && customerName.isBlank()) {
-                                    Toast.makeText(context, "Please enter Customer Code or Name", Toast.LENGTH_SHORT).show()
-                                    return@Button
-                                }
-                                isSaving = true
-                                scope.launch {
-                                    try {
-                                        val savedId = repository.saveOrder(
-                                            existingOrderId = editOrderId,
-                                            companyId = companyId,
-                                            invoiceType = invoiceType,
-                                            carNo = carNo,
-                                            salesmanId = settings.salesmanId,
-                                            salesmanName = settings.salesmanName,
-                                            customerCode = customerCode,
-                                            customerName = customerName,
-                                            notes = notes,
-                                            vatRatePercent = vatRatePercent,
-                                            lines = lines,
-                                            existingOrderNumber = existingOrderNumber,
-                                            existingTimestamp = existingTimestamp
-                                        )
-                                        onSaved(savedId)
-                                    } catch (e: Exception) {
-                                        Toast.makeText(context, "Failed to save: ${e.message}", Toast.LENGTH_LONG).show()
-                                    } finally {
-                                        isSaving = false
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("GRAND TOTAL", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
+                                Text(
+                                    text = "AED ${CalcUtils.formatMoneyDisplay(summary.grandTotal)}",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NavyPrimary
+                                )
+                            }
+                            Button(
+                                enabled = !isSaving && lines.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = {
+                                    if (customerCode.isBlank() && customerName.isBlank()) {
+                                        Toast.makeText(context, "Please enter Customer Code or Name", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    isSaving = true
+                                    scope.launch {
+                                        try {
+                                            val savedId = repository.saveOrder(
+                                                existingOrderId = editOrderId,
+                                                companyId = companyId,
+                                                invoiceType = invoiceType,
+                                                carNo = carNo,
+                                                salesmanId = settings.salesmanId,
+                                                salesmanName = settings.salesmanName,
+                                                customerCode = customerCode,
+                                                customerName = customerName,
+                                                notes = notes,
+                                                vatRatePercent = vatRatePercent,
+                                                lines = lines,
+                                                existingOrderNumber = existingOrderNumber,
+                                                existingTimestamp = existingTimestamp
+                                            )
+                                            onSaved(savedId)
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "Failed to save: ${e.message}", Toast.LENGTH_LONG).show()
+                                        } finally {
+                                            isSaving = false
+                                        }
                                     }
                                 }
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isSaving) "Saving..." else "Save & Share")
                             }
-                        ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isSaving) "Saving..." else "Save & PDF")
                         }
                     }
                 }
@@ -300,6 +320,7 @@ fun NewOrderScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -445,8 +466,14 @@ fun NewOrderScreen(
                         fontSize = 15.sp
                     )
                     if (lines.isNotEmpty()) {
+                        val qtyText = if (allowFoc) {
+                            val totalCombined = summary.totalSaleQty.add(summary.totalFocQty)
+                            "Sale: ${CalcUtils.formatQty(summary.totalSaleQty)} • FOC: ${CalcUtils.formatQty(summary.totalFocQty)} • Total Qty: ${CalcUtils.formatQty(totalCombined)}"
+                        } else {
+                            "Total Qty: ${CalcUtils.formatQty(summary.totalSaleQty)}"
+                        }
                         Text(
-                            text = "Sale Qty: ${CalcUtils.formatQty(summary.totalSaleQty)}  •  FOC: ${CalcUtils.formatQty(summary.totalFocQty)}",
+                            text = qtyText,
                             fontSize = 12.sp,
                             color = TextSecondary
                         )
@@ -522,8 +549,14 @@ fun NewOrderScreen(
                                         color = TextPrimary
                                     )
                                     Spacer(Modifier.height(3.dp))
+                                    val detailText = if (allowFoc) {
+                                        val rowTotalQty = calcLine.saleQty.add(calcLine.focQty)
+                                        "Sale: ${CalcUtils.formatQty(calcLine.saleQty)} • FOC: ${CalcUtils.formatQty(calcLine.focQty)} • Total: ${CalcUtils.formatQty(rowTotalQty)} ${line.unit} • Price: ${CalcUtils.formatMoneyDisplay(calcLine.unitPrice)}"
+                                    } else {
+                                        "Qty: ${CalcUtils.formatQty(calcLine.saleQty)} ${line.unit} • Price: ${CalcUtils.formatMoneyDisplay(calcLine.unitPrice)}"
+                                    }
                                     Text(
-                                        text = "Sale: ${CalcUtils.formatQty(calcLine.saleQty)} ${line.unit}  •  FOC: ${CalcUtils.formatQty(calcLine.focQty)}  •  Price: ${CalcUtils.formatMoneyDisplay(calcLine.unitPrice)}",
+                                        text = detailText,
                                         fontSize = 12.sp,
                                         color = TextSecondary
                                     )
@@ -609,7 +642,8 @@ fun NewOrderScreen(
                 minLines = 2
             )
 
-            Spacer(Modifier.height(8.dp))
+            // Extra scroll breathing room below Notes
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -620,6 +654,7 @@ private fun OrderLineDialog(
     existing: DraftOrderLine?,
     defaultUnit: String,
     vatRate: BigDecimal,
+    allowFoc: Boolean,
     onDismiss: () -> Unit,
     onSave: (DraftOrderLine) -> Unit
 ) {
@@ -628,8 +663,14 @@ private fun OrderLineDialog(
     var itemName by remember { mutableStateOf(existing?.itemName ?: "") }
     var unit by remember { mutableStateOf(existing?.unit ?: defaultUnit) }
     var saleQty by remember { mutableStateOf(existing?.saleQty ?: "1") }
-    var focQty by remember { mutableStateOf(existing?.focQty ?: "0") }
+    var focQty by remember { mutableStateOf(if (allowFoc) (existing?.focQty ?: "0") else "0") }
     var unitPrice by remember { mutableStateOf(existing?.unitPrice ?: "") }
+    var companyDefaultPrice by remember {
+        mutableStateOf(
+            catalog.firstOrNull { it.itemCode.equals(existing?.itemCode ?: "", ignoreCase = true) }?.price
+                ?: existing?.unitPrice.orEmpty()
+        )
+    }
     var showCatalogPicker by remember { mutableStateOf(existing == null) }
 
     val filteredCatalog = remember(searchQuery, catalog) {
@@ -642,7 +683,7 @@ private fun OrderLineDialog(
     }
 
     val previewLine = CalcUtils.calculateLine(
-        DraftOrderLine(0L, itemCode, itemName, unit, saleQty, focQty, unitPrice),
+        DraftOrderLine(0L, itemCode, itemName, unit, saleQty, if (allowFoc) focQty else "0", unitPrice),
         vatRate
     )
 
@@ -654,7 +695,7 @@ private fun OrderLineDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (existing == null) "Select Item" else "Edit Quantity", fontWeight = FontWeight.Bold)
+                Text(if (existing == null) "Select Item" else "Edit Item", fontWeight = FontWeight.Bold)
                 if (existing == null && !showCatalogPicker) {
                     TextButton(onClick = { showCatalogPicker = true }) {
                         Text("Change Item")
@@ -693,6 +734,7 @@ private fun OrderLineDialog(
                                         itemName = item.itemName
                                         unit = item.unit.ifBlank { defaultUnit }
                                         unitPrice = item.price
+                                        companyDefaultPrice = item.price
                                         showCatalogPicker = false
                                     },
                                 color = SurfaceBg,
@@ -740,37 +782,62 @@ private fun OrderLineDialog(
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(itemCode, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyPrimary)
                                 Text(itemName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = TextPrimary)
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "Official Price: AED ${CalcUtils.formatMoneyDisplay(unitPrice)} / $unit (Excl. VAT)",
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
+                                if (companyDefaultPrice.isNotBlank()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "Company Price: AED ${CalcUtils.formatMoneyDisplay(companyDefaultPrice)} / $unit (Excl. VAT)",
+                                        fontSize = 11.sp,
+                                        color = TextSecondary
+                                    )
+                                }
                             }
                         }
+
+                        // Step 1: Set Qty (+ FOC only for Mahabub Perfumes)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = saleQty,
                                 onValueChange = { saleQty = CalcUtils.sanitizeDecimalInput(it, 3) },
-                                label = { Text("Sale Qty ($unit)") },
+                                label = { Text(if (allowFoc) "Sale Qty ($unit)" else "Qty ($unit)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
                             )
-                            OutlinedTextField(
-                                value = focQty,
-                                onValueChange = { focQty = CalcUtils.sanitizeDecimalInput(it, 3) },
-                                label = { Text("FOC Qty") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1f)
+                            if (allowFoc) {
+                                OutlinedTextField(
+                                    value = focQty,
+                                    onValueChange = { focQty = CalcUtils.sanitizeDecimalInput(it, 3) },
+                                    label = { Text("FOC Qty") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        if (allowFoc) {
+                            val totalQty = previewLine.saleQty.add(previewLine.focQty)
+                            Text(
+                                text = "Total Qty (Sale + FOC): ${CalcUtils.formatQty(totalQty)} $unit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NavyPrimary
                             )
                         }
-                        Text(
-                            text = "Prices are set by Admin. To see new prices, update the app.",
-                            fontSize = 11.sp,
-                            color = TextSecondary
+
+                        // Step 2: Price for this customer (pre-filled with company price, editable!)
+                        OutlinedTextField(
+                            value = unitPrice,
+                            onValueChange = { unitPrice = CalcUtils.sanitizeDecimalInput(it, 3) },
+                            label = { Text("Price (AED, Excl. VAT)") },
+                            supportingText = {
+                                Text("Editable for this customer (does not change master price list)")
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
                         )
+
                         Surface(
                             color = NavyLight,
                             shape = RoundedCornerShape(10.dp),
@@ -817,7 +884,7 @@ private fun OrderLineDialog(
                                 itemName = itemName.trim().ifEmpty { itemCode.trim() },
                                 unit = unit.trim().uppercase().ifEmpty { defaultUnit },
                                 saleQty = saleQty.ifBlank { "0" },
-                                focQty = focQty.ifBlank { "0" },
+                                focQty = if (allowFoc) focQty.ifBlank { "0" } else "0",
                                 unitPrice = CalcUtils.formatMoneyPlain(unitPrice)
                             )
                         )

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tokyosat.ordermaker.data.CompanyIds
 import com.tokyosat.ordermaker.data.InvoiceType
 import com.tokyosat.ordermaker.data.OrderRepository
 import com.tokyosat.ordermaker.data.OrderWithItems
@@ -146,6 +148,7 @@ fun OrderHistoryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -233,8 +236,16 @@ fun OrderHistoryScreen(
                                     color = TextPrimary,
                                     fontWeight = FontWeight.Medium
                                 )
+                                val qtySummary = if (o.companyId == CompanyIds.MAHABUB_PERFUMES) {
+                                    val tot = CalcUtils.formatQty(
+                                        CalcUtils.parseDecimal(o.totalSaleQty).add(CalcUtils.parseDecimal(o.totalFocQty))
+                                    )
+                                    "Sale: ${CalcUtils.formatQty(o.totalSaleQty)} / FOC: ${CalcUtils.formatQty(o.totalFocQty)} / Total: $tot"
+                                } else {
+                                    "Sale Qty: ${CalcUtils.formatQty(o.totalSaleQty)}"
+                                }
                                 Text(
-                                    text = "${CalcUtils.formatDateTime(o.orderTimestamp)} • ${ow.items.size} items • Sale: ${CalcUtils.formatQty(o.totalSaleQty)} / FOC: ${CalcUtils.formatQty(o.totalFocQty)}",
+                                    text = "${CalcUtils.formatDateTime(o.orderTimestamp)} • ${ow.items.size} items • $qtySummary",
                                     fontSize = 11.sp,
                                     color = TextSecondary
                                 )

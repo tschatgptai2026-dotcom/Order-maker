@@ -26,6 +26,9 @@ object ShareUtils {
     fun sharePdf(context: Context, file: File, orderNumber: String) =
         shareFile(context, file, "application/pdf", "Share Order $orderNumber PDF")
 
+    fun shareJpeg(context: Context, file: File, orderNumber: String) =
+        shareFile(context, file, "image/jpeg", "Share Order $orderNumber JPEG")
+
     fun shareCsv(context: Context, file: File, title: String = "Share CSV") =
         shareFile(context, file, "text/csv", title)
 

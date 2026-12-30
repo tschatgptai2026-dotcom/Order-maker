@@ -35,6 +35,7 @@ object OrderCsvExporter {
                     "Unit",
                     "Sale Qty",
                     "FOC Qty",
+                    "Total Qty",
                     "Unit Price (Excl VAT)",
                     "Subtotal (Excl VAT)",
                     "VAT 5%",
@@ -56,18 +57,21 @@ object OrderCsvExporter {
                         listOf(
                             companyName, o.orderNumber, dateStr, o.invoiceType, o.carNo,
                             o.salesmanId, o.salesmanName,
-                            o.customerCode, o.customerName, "", "", "", "0", "0", "0.00",
+                            o.customerCode, o.customerName, "", "", "", "0", "0", "0", "0.00",
                             "0.00", "0.00", "0.00", o.subtotal, o.vatTotal, o.grandTotal, o.notes
                         ).joinToString(",") { CsvXlsxImporter.csvEscape(it) }
                     )
                 } else {
                     for (it in ow.items) {
+                        val totalQty = CalcUtils.formatQty(
+                            CalcUtils.parseDecimal(it.saleQty).add(CalcUtils.parseDecimal(it.focQty))
+                        )
                         appendLine(
                             listOf(
                                 companyName, o.orderNumber, dateStr, o.invoiceType, o.carNo,
                                 o.salesmanId, o.salesmanName,
                                 o.customerCode, o.customerName, it.itemCode, it.itemName,
-                                it.unit, it.saleQty, it.focQty, it.unitPrice,
+                                it.unit, it.saleQty, it.focQty, totalQty, it.unitPrice,
                                 it.lineSubtotal, it.lineVat, it.lineTotal,
                                 o.subtotal, o.vatTotal, o.grandTotal, o.notes
                             ).joinToString(",") { v -> CsvXlsxImporter.csvEscape(v) }

@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -82,6 +84,7 @@ fun CompanySelectScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SurfaceBg)
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
     ) {
         // Header banner
@@ -91,7 +94,8 @@ fun CompanySelectScreen(
                 .background(
                     Brush.verticalGradient(listOf(NavyDark, NavyPrimary))
                 )
-                .padding(horizontal = 24.dp, vertical = 40.dp)
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 32.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),

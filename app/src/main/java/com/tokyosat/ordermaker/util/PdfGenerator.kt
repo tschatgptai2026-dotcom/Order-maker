@@ -27,7 +27,7 @@ object PdfGenerator {
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
     private const val MARGIN = 24f
-    private const val CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2
+    private const val CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2 // 547f
 
     private val NAVY = Color.rgb(14, 30, 107)
     private val GOLD = Color.rgb(168, 128, 22)
@@ -37,18 +37,41 @@ object PdfGenerator {
     private val TEXT_DARK = Color.rgb(24, 28, 38)
     private val TEXT_MUTED = Color.rgb(92, 99, 118)
 
-    private data class ColDef(val title: String, val width: Float, val align: Paint.Align)
+    private enum class ColKey {
+        SERIAL, CODE, NAME, UNIT, SALE_QTY, FOC_QTY, TOTAL_QTY, PRICE, VAT, TOTAL
+    }
 
-    private val COLUMNS = listOf(
-        ColDef("#", 22f, Paint.Align.CENTER),
-        ColDef("Item Code", 68f, Paint.Align.LEFT),
-        ColDef("Item Name", 159f, Paint.Align.LEFT),
-        ColDef("Unit", 32f, Paint.Align.CENTER),
-        ColDef("Sale Qty", 44f, Paint.Align.RIGHT),
-        ColDef("FOC", 34f, Paint.Align.RIGHT),
-        ColDef("Price", 56f, Paint.Align.RIGHT),
-        ColDef("VAT 5%", 56f, Paint.Align.RIGHT),
-        ColDef("Total", 76f, Paint.Align.RIGHT)
+    private data class ColDef(
+        val key: ColKey,
+        val title: String,
+        val width: Float,
+        val align: Paint.Align
+    )
+
+    // Tokyo Sat L.L.C.: NO FOC column (sum = 547f)
+    private val TOKYO_SAT_COLUMNS = listOf(
+        ColDef(ColKey.SERIAL, "#", 22f, Paint.Align.CENTER),
+        ColDef(ColKey.CODE, "Item Code", 66f, Paint.Align.LEFT),
+        ColDef(ColKey.NAME, "Item Name", 193f, Paint.Align.LEFT),
+        ColDef(ColKey.UNIT, "Unit", 34f, Paint.Align.CENTER),
+        ColDef(ColKey.SALE_QTY, "Qty", 46f, Paint.Align.RIGHT),
+        ColDef(ColKey.PRICE, "Price", 58f, Paint.Align.RIGHT),
+        ColDef(ColKey.VAT, "VAT 5%", 54f, Paint.Align.RIGHT),
+        ColDef(ColKey.TOTAL, "Total", 74f, Paint.Align.RIGHT)
+    )
+
+    // Mohammed Mahabub Perfumes L.L.C.: Sale Qty + FOC + Total Qty (sum = 547f)
+    private val MAHABUB_COLUMNS = listOf(
+        ColDef(ColKey.SERIAL, "#", 20f, Paint.Align.CENTER),
+        ColDef(ColKey.CODE, "Item Code", 56f, Paint.Align.LEFT),
+        ColDef(ColKey.NAME, "Item Name", 141f, Paint.Align.LEFT),
+        ColDef(ColKey.UNIT, "Unit", 30f, Paint.Align.CENTER),
+        ColDef(ColKey.SALE_QTY, "Sale Qty", 42f, Paint.Align.RIGHT),
+        ColDef(ColKey.FOC_QTY, "FOC", 30f, Paint.Align.RIGHT),
+        ColDef(ColKey.TOTAL_QTY, "Total Qty", 44f, Paint.Align.RIGHT),
+        ColDef(ColKey.PRICE, "Price", 54f, Paint.Align.RIGHT),
+        ColDef(ColKey.VAT, "VAT 5%", 54f, Paint.Align.RIGHT),
+        ColDef(ColKey.TOTAL, "Total", 76f, Paint.Align.RIGHT)
     )
 
     fun generateOrderPdf(
@@ -62,30 +85,24 @@ object PdfGenerator {
         }
         val outFile = File(dir, fileName)
 
-        val accentColor = if (company.id == CompanyIds.MAHABUB_PERFUMES) {
-            Color.rgb(18, 42, 110)
-        } else {
-            NAVY
-        }
-        val logoRes = if (company.id == CompanyIds.MAHABUB_PERFUMES) {
-            R.drawable.logo_mahabub
-        } else {
-            R.drawable.logo_tokyosat
-        }
+        val isMahabub = company.id == CompanyIds.MAHABUB_PERFUMES
+        val accentColor = if (isMahabub) Color.rgb(18, 42, 110) else NAVY
+        val logoRes = if (isMahabub) R.drawable.logo_mahabub else R.drawable.logo_tokyosat
         val logoBitmap = BitmapFactory.decodeResource(context.resources, logoRes)
 
         val order = orderWithItems.order
         val items = orderWithItems.items
         val vatLabel = "VAT ${CalcUtils.formatQty(order.vatRatePercent)}%"
 
-        val dynamicColumns = COLUMNS.map {
-            if (it.title == "VAT 5%") it.copy(title = vatLabel) else it
+        val baseColumns = if (isMahabub) MAHABUB_COLUMNS else TOKYO_SAT_COLUMNS
+        val dynamicColumns = baseColumns.map {
+            if (it.key == ColKey.VAT) it.copy(title = vatLabel) else it
         }
 
         val document = PdfDocument()
         val rowTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TEXT_DARK
-            textSize = 8f
+            textSize = 7.9f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
 
@@ -124,7 +141,6 @@ object PdfGenerator {
             if (pageSlice.includeSummary) {
                 val summaryHeight = estimateSummaryHeight(order.notes, order.grandTotal)
                 if (y + summaryHeight > maxTableBottom) {
-                    // Draw footer on current page and spill summary onto an extra page
                     drawFooter(canvas, pageNumber, totalPages + 1)
                     document.finishPage(page)
 
@@ -132,12 +148,12 @@ object PdfGenerator {
                     val extraPage = document.startPage(extraPageInfo)
                     extraPage.canvas.drawColor(Color.WHITE)
                     val extraY = drawContinuationHeader(extraPage.canvas, company, order.orderNumber, accentColor, MARGIN)
-                    drawSummaryAndNotes(extraPage.canvas, order, vatLabel, accentColor, extraY + 14f)
+                    drawSummaryAndNotes(extraPage.canvas, order, vatLabel, isMahabub, accentColor, extraY + 14f)
                     drawFooter(extraPage.canvas, totalPages + 1, totalPages + 1)
                     document.finishPage(extraPage)
                     return@forEachIndexed
                 } else {
-                    drawSummaryAndNotes(canvas, order, vatLabel, accentColor, y + 10f)
+                    drawSummaryAndNotes(canvas, order, vatLabel, isMahabub, accentColor, y + 10f)
                 }
             }
 
@@ -168,7 +184,7 @@ object PdfGenerator {
             return listOf(PageSlice(emptyList(), includeSummary = true))
         }
 
-        val nameColWidth = (columns[2].width - 8f).toInt()
+        val nameColWidth = ((columns.first { it.key == ColKey.NAME }.width) - 8f).toInt()
         val firstPageStartY = MARGIN + 92f + 8f + 92f + 8f + 22f
         val nextPageStartY = MARGIN + 30f + 8f + 22f
 
@@ -198,17 +214,16 @@ object PdfGenerator {
         accentColor: Int,
         startY: Float
     ): Float {
-        val headerHeight = 88f
+        val headerHeight = 90f
         val rect = RectF(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + headerHeight)
 
-        // Subtle top accent bar
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
         canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + 4f, barPaint)
 
         // Left contact block (English)
         val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TEXT_DARK
-            textSize = 6.9f
+            textSize = 7.1f
         }
         val leftLines = buildList {
             add("Tel.: ${company.tel}")
@@ -227,7 +242,7 @@ object PdfGenerator {
         // Right contact block (Arabic)
         val rightPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TEXT_DARK
-            textSize = 7.2f
+            textSize = 7.4f
         }
         val rightLines = buildList {
             add("تليفون: ${company.telAr}")
@@ -248,7 +263,7 @@ object PdfGenerator {
         val centerWidth = CONTENT_WIDTH - 270f
         if (logo != null) {
             val logoSize = 44f
-            val logoTop = startY + 14f
+            val logoTop = startY + 15f
             val dst = RectF(centerLeft, logoTop, centerLeft + logoSize, logoTop + logoSize)
             val src = Rect(0, 0, logo.width, logo.height)
             canvas.drawBitmap(logo, src, dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
@@ -318,7 +333,6 @@ object PdfGenerator {
         trnLayout.draw(canvas)
         canvas.restore()
 
-        // Bottom rule
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor
             strokeWidth = 1.4f
@@ -354,7 +368,6 @@ object PdfGenerator {
         accentColor: Int,
         startY: Float
     ): Float {
-        // Title row: SALES ORDER + Invoice Type Badge + Car No. Box
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor
             textSize = 14f
@@ -362,7 +375,6 @@ object PdfGenerator {
         }
         canvas.drawText("SALES ORDER", MARGIN, startY + 16f, titlePaint)
 
-        // Invoice type badge
         val invType = InvoiceType.fromString(order.invoiceType)
         val badgeColor = when (invType) {
             InvoiceType.CREDIT -> Color.rgb(194, 65, 12)
@@ -370,8 +382,7 @@ object PdfGenerator {
             InvoiceType.ADVANCE -> Color.rgb(29, 78, 216)
         }
         val badgeRect = RectF(PAGE_WIDTH / 2f - 44f, startY, PAGE_WIDTH / 2f + 44f, startY + 22f)
-        val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = badgeColor }
-        canvas.drawRoundRect(badgeRect, 4f, 4f, badgeBg)
+        canvas.drawRoundRect(badgeRect, 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = badgeColor })
         val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 10f
@@ -380,7 +391,7 @@ object PdfGenerator {
         }
         canvas.drawText(invType.label, badgeRect.centerX(), badgeRect.centerY() + 3.5f, badgeText)
 
-        // Car No. box on right (matching letterhead style)
+        // Car No. box on right
         val carBoxRight = PAGE_WIDTH - MARGIN
         val carBoxLeft = carBoxRight - 106f
         val carLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -390,14 +401,12 @@ object PdfGenerator {
         }
         canvas.drawText("Car No:", carBoxLeft, startY + 15f, carLabelPaint)
         val carRect = RectF(carBoxLeft + 44f, startY, carBoxRight, startY + 22f)
-        val carFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIGHT_BG }
-        val carStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        canvas.drawRoundRect(carRect, 3f, 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIGHT_BG })
+        canvas.drawRoundRect(carRect, 3f, 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor
             style = Paint.Style.STROKE
             strokeWidth = 1f
-        }
-        canvas.drawRoundRect(carRect, 3f, 3f, carFill)
-        canvas.drawRoundRect(carRect, 3f, 3f, carStroke)
+        })
         val carValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TEXT_DARK
             textSize = 10.5f
@@ -410,13 +419,12 @@ object PdfGenerator {
         val boxTop = startY + 28f
         val boxHeight = 60f
         val boxRect = RectF(MARGIN, boxTop, PAGE_WIDTH - MARGIN, boxTop + boxHeight)
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIGHT_BG }
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = BORDER_GRAY
             style = Paint.Style.STROKE
             strokeWidth = 0.8f
         }
-        canvas.drawRoundRect(boxRect, 4f, 4f, fillPaint)
+        canvas.drawRoundRect(boxRect, 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIGHT_BG })
         canvas.drawRoundRect(boxRect, 4f, 4f, strokePaint)
 
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -446,7 +454,7 @@ object PdfGenerator {
         val midX = PAGE_WIDTH - MARGIN - 190f
         canvas.drawLine(midX, boxTop + 6f, midX, boxRect.bottom - 6f, strokePaint)
 
-        // Right column: Order No, Date & Salesman ID
+        // Right column: Order No, Date & Salesman
         canvas.drawText("ORDER NO.", midX + 10f, boxTop + 15f, labelPaint)
         canvas.drawText(order.orderNumber, midX + 70f, boxTop + 15f, valPaint)
 
@@ -473,12 +481,11 @@ object PdfGenerator {
         startY: Float
     ): Float {
         val headerH = 22f
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
-        canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + headerH, bgPaint)
+        canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + headerH, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor })
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 7.8f
+            textSize = 7.4f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
@@ -486,8 +493,8 @@ object PdfGenerator {
         for (col in columns) {
             textPaint.textAlign = col.align
             val tx = when (col.align) {
-                Paint.Align.LEFT -> x + 4f
-                Paint.Align.RIGHT -> x + col.width - 4f
+                Paint.Align.LEFT -> x + 3f
+                Paint.Align.RIGHT -> x + col.width - 3f
                 Paint.Align.CENTER -> x + col.width / 2f
             }
             canvas.drawText(col.title, tx, startY + 14f, textPaint)
@@ -510,13 +517,12 @@ object PdfGenerator {
         rowBgColor: Int?,
         startY: Float
     ): Float {
-        val nameWidth = (columns[2].width - 8f).toInt()
-        val nameLayout = buildStaticLayout(item.itemName, textPaint, nameWidth, Layout.Alignment.ALIGN_NORMAL, 1.08f)
+        val nameColWidth = (columns.first { it.key == ColKey.NAME }.width - 8f).toInt()
+        val nameLayout = buildStaticLayout(item.itemName, textPaint, nameColWidth, Layout.Alignment.ALIGN_NORMAL, 1.08f)
         val rowH = (nameLayout.height + 10f).coerceAtLeast(20f)
 
         if (rowBgColor != null) {
-            val bgPaint = Paint().apply { color = rowBgColor }
-            canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + rowH, bgPaint)
+            canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + rowH, Paint().apply { color = rowBgColor })
         }
 
         val cellBorder = Paint().apply {
@@ -526,40 +532,41 @@ object PdfGenerator {
         val basePaint = Paint(textPaint)
         val textY = startY + 13f
 
-        val values = listOf(
-            serialNo.toString(),
-            item.itemCode,
-            "", // drawn with StaticLayout
-            item.unit.ifBlank { "PCS" },
-            CalcUtils.formatQty(item.saleQty),
-            CalcUtils.formatQty(item.focQty),
-            CalcUtils.formatMoneyDisplay(item.unitPrice),
-            CalcUtils.formatMoneyDisplay(item.lineVat),
-            CalcUtils.formatMoneyDisplay(item.lineTotal)
-        )
+        val rowTotalQty = CalcUtils.parseDecimal(item.saleQty).add(CalcUtils.parseDecimal(item.focQty))
 
         var x = MARGIN
-        columns.forEachIndexed { idx, col ->
-            if (idx == 2) {
+        for (col in columns) {
+            if (col.key == ColKey.NAME) {
                 canvas.save()
                 canvas.translate(x + 4f, startY + 5f)
                 nameLayout.draw(canvas)
                 canvas.restore()
             } else {
+                val cellText = when (col.key) {
+                    ColKey.SERIAL -> serialNo.toString()
+                    ColKey.CODE -> item.itemCode
+                    ColKey.NAME -> ""
+                    ColKey.UNIT -> item.unit.ifBlank { "PCS" }
+                    ColKey.SALE_QTY -> CalcUtils.formatQty(item.saleQty)
+                    ColKey.FOC_QTY -> CalcUtils.formatQty(item.focQty)
+                    ColKey.TOTAL_QTY -> CalcUtils.formatQty(rowTotalQty)
+                    ColKey.PRICE -> CalcUtils.formatMoneyDisplay(item.unitPrice)
+                    ColKey.VAT -> CalcUtils.formatMoneyDisplay(item.lineVat)
+                    ColKey.TOTAL -> CalcUtils.formatMoneyDisplay(item.lineTotal)
+                }
                 basePaint.textAlign = col.align
-                basePaint.typeface = if (idx == 8) {
+                basePaint.typeface = if (col.key == ColKey.TOTAL || col.key == ColKey.TOTAL_QTY) {
                     Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 } else {
                     Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                 }
                 val tx = when (col.align) {
-                    Paint.Align.LEFT -> x + 4f
-                    Paint.Align.RIGHT -> x + col.width - 4f
+                    Paint.Align.LEFT -> x + 3f
+                    Paint.Align.RIGHT -> x + col.width - 3f
                     Paint.Align.CENTER -> x + col.width / 2f
                 }
-                canvas.drawText(values[idx], tx, textY, basePaint)
+                canvas.drawText(cellText, tx, textY, basePaint)
             }
-            // vertical separator
             canvas.drawLine(x, startY, x, startY + rowH, cellBorder)
             x += col.width
         }
@@ -579,6 +586,7 @@ object PdfGenerator {
         canvas: Canvas,
         order: com.tokyosat.ordermaker.data.OrderEntity,
         vatLabel: String,
+        isMahabub: Boolean,
         accentColor: Int,
         startY: Float
     ) {
@@ -586,7 +594,6 @@ object PdfGenerator {
         val totalsLeft = MARGIN + leftBoxWidth + 16f
         val totalsRight = PAGE_WIDTH - MARGIN
 
-        // Left side: Qty summary + Amount in Words + Notes
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = BORDER_GRAY
             style = Paint.Style.STROKE
@@ -602,8 +609,13 @@ object PdfGenerator {
             textSize = 8.4f
         }
 
-        // Qty pills
-        val qtyLine = "Total Sale Qty: ${CalcUtils.formatQty(order.totalSaleQty)}    |    Total FOC Qty: ${CalcUtils.formatQty(order.totalFocQty)}"
+        // Qty summary pill (Tokyo Sat: Total Qty only | Mahabub: Sale + FOC + Total Qty)
+        val qtyLine = if (isMahabub) {
+            val combined = CalcUtils.parseDecimal(order.totalSaleQty).add(CalcUtils.parseDecimal(order.totalFocQty))
+            "Sale Qty: ${CalcUtils.formatQty(order.totalSaleQty)}   |   FOC Qty: ${CalcUtils.formatQty(order.totalFocQty)}   |   Total Qty: ${CalcUtils.formatQty(combined)}"
+        } else {
+            "Total Qty: ${CalcUtils.formatQty(order.totalSaleQty)}"
+        }
         val qtyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TEXT_DARK
             textSize = 8.5f
@@ -659,21 +671,17 @@ object PdfGenerator {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        // Subtotal
         canvas.drawText("Subtotal (Excl. VAT)", totalsLeft + 10f, startY + 14.5f, tLabel)
         canvas.drawText("AED ${CalcUtils.formatMoneyDisplay(order.subtotal)}", totalsRight - 10f, startY + 14.5f, tVal)
         canvas.drawLine(totalsLeft, startY + rowH, totalsRight, startY + rowH, strokePaint)
 
-        // VAT
         canvas.drawText(vatLabel, totalsLeft + 10f, startY + rowH + 14.5f, tLabel)
         canvas.drawText("AED ${CalcUtils.formatMoneyDisplay(order.vatTotal)}", totalsRight - 10f, startY + rowH + 14.5f, tVal)
         canvas.drawLine(totalsLeft, startY + rowH * 2, totalsRight, startY + rowH * 2, strokePaint)
 
-        // Currency note
         canvas.drawText("Invoice Type", totalsLeft + 10f, startY + rowH * 2 + 14.5f, tLabel)
         canvas.drawText(InvoiceType.fromString(order.invoiceType).label, totalsRight - 10f, startY + rowH * 2 + 14.5f, tVal)
 
-        // Grand Total bar
         val gtTop = startY + rowH * 3
         val gtRect = RectF(totalsLeft, gtTop, totalsRight, boxBottom)
         canvas.drawRoundRect(gtRect, 3f, 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor })
